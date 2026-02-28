@@ -1,0 +1,189 @@
+// Prisma schema for HindiBloom - Hindi Learning Application
+// Database: Cloudflare D1 (SQLite)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User account and onboarding
+model User {
+  id                    String          @id @default(cuid())
+  email                 String          @unique
+  name                  String?
+  passwordHash          String?
+  
+  // Onboarding preferences
+  dailyGoal             Int             @default(5) // 5, 10, or 15 minutes
+  displayMode           String          @default("both") // "devanagari", "transliteration", "both"
+  wantsSpeakingPractice Boolean         @default(false)
+  
+  // Account
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  
+  // Relations
+  lessonProgress        UserLessonProgress[]
+  reviewStates          ReviewState[]
+  attemptLogs           AttemptLog[]
+  
+  @@index([email])
+}
+
+// Vocabulary items (words, phrases, sentences)
+// Stored in canonical Devanagari + transliteration
+model Item {
+  id                String          @id @default(cuid())
+  
+  // Core content
+  devanagari        String          // हिंदी script
+  transliteration   String          // hindi script (Popular/IAST style)
+  meaning           String          // English meaning
+  
+  // Audio storage
+  audioUrl          String?         // URL to audio file
+  audioSlowUrl      String?         // URL to slow audio (optional)
+  
+  // Categorization
+  tags              String[]        @default([]) // e.g., ["greetings", "numbers", "food"]
+  difficulty        Int             @default(1) // 1-5
+  
+  // Relations
+  lessonCards       LessonCard[]
+  reviewStates      ReviewState[]
+  attemptLogs       AttemptLog[]
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@index([tags])
+  @@index([devanagari])
+  @@index([transliteration])
+}
+}
+
+// Lessons organize items into lessons
+model Lesson {
+  id                String          @id @default(cuid())
+  title             String          // "Greetings & Introductions"
+  description       String?
+  level             String          @default("beginner") // beginner, intermediate, advanced
+  order             Int             @default(0) // For sequential ordering
+  
+  // Relations
+  cards             LessonCard[]
+  userProgress      UserLessonProgress[]
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@index([level, order])
+}
+
+// Cards within a lesson
+model LessonCard {
+  id                String          @id @default(cuid())
+  lessonId          String
+  lesson            Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  // Card type determines how it's presented
+  cardType          String          // "teach_vocab", "teach_pattern", "mc_listen", "tile_build", "dictation"
+  order             Int             @default(0)
+  
+  // Item reference
+  itemId            String
+  item              Item            @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  
+  // Card-specific content
+  promptEn          String?         // English prompt
+  promptDev         String?         // Devanagari prompt
+  
+  // For tile_build and dictation
+  answerDev         String?         // Answer in Devanagari
+  tilesDev          String[]        @default([]) // Tiles for tile_build exercise
+  
+  // For mc_listen
+  options           String[]        @default([]) // Multiple choice options
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@index([lessonId, cardType])
+}
+
+// Track user progress through lessons
+model UserLessonProgress {
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  lessonId          String
+  lesson            Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  // Progress
+  cardsCompleted    Int             @default(0)
+  isCompleted       Boolean         @default(false)
+  completedAt       DateTime?
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@unique([userId, lessonId])
+}
+
+// Spaced Repetition State (SM-2 variant)
+// One per user+item pair
+model ReviewState {
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  itemId            String
+  item              Item            @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  
+  // SM-2 parameters
+  ease              Float           @default(2.5) // Easiness factor (1.3 to 5.0)
+  intervalDays      Int             @default(0) // Days until next review
+  dueAt             DateTime        @default(now()) // When this item is due for review
+  lapses            Int             @default(0) // Number of times marked "Again"
+  
+  // Statistics
+  reviewCount       Int             @default(0)
+  lastReviewedAt    DateTime?
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@unique([userId, itemId])
+  @@index([userId, dueAt])
+}
+
+// Log each attempt for error analysis
+model AttemptLog {
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  itemId            String
+  item              Item            @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  
+  // Attempt details
+  userResponse      String          // What the user said/typed
+  isCorrect         Boolean
+  
+  // Error categorization (empty if correct)
+  errorCategory     String?         // "script", "meaning", "word_order", "postposition", "gender"
+  
+  // Context
+  exerciseType      String          // "mc_listen", "tile_build", "dictation"
+  
+  createdAt         DateTime        @default(now())
+  
+  @@index([userId, itemId, createdAt])
+  @@index([userId, errorCategory])
+}

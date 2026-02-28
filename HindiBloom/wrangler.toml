@@ -1,0 +1,38 @@
+name = "hindibloom"
+main = "src/index.tsx"
+type = "javascript"
+compatibility_date = "2026-02-28"
+
+# Environment
+[env.production]
+name = "hindibloom-prod"
+routes = [
+  { pattern = "hindibloom.pages.dev/*", zone_name = "pages.dev" }
+]
+
+[env.production.vars]
+NEXTAUTH_URL = "https://hindibloom.pages.dev"
+NODE_ENV = "production"
+
+# D1 Database binding
+[[d1_databases]]
+binding = "DB"
+database_name = "hindibloom"
+database_id = "hindibloom-db"
+
+# R2 Object Storage for audio files
+[[r2_buckets]]
+binding = "AUDIO_BUCKET"
+bucket_name = "hindibloom-audio"
+jurisdiction = "eu"
+
+[build]
+command = "npm run build"
+cwd = "./"
+watch_paths = ["src/**/*.ts", "src/**/*.tsx"]
+
+[build.upload]
+format = "service-worker"
+
+[triggers]
+crons = ["0 0 * * *"]
